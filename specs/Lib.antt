@@ -1,0 +1,25 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use Bool, true, false, ◌≡◌, ◌<◌, ◌≤◌, cond, eqb, ltb, ◌&&◌, ◌||◌
+
+-- Strictly positive migration version number.
+abbrev pub valid_version : ℕ → Bool
+valid_version v = ltb 0 v
+
+-- Strictly ascending version sequence check (prev < next).
+abbrev pub is_strictly_ascending : ℕ → ℕ → Bool
+is_strictly_ascending prev next = ltb prev next
+
+-- Checksum verification: applied checksum must equal local migration checksum.
+abbrev pub checksum_matches : ℕ → ℕ → Bool
+checksum_matches applied expected = eqb applied expected
+
+-- Determine whether a migration needs to be applied given current highest applied version.
+abbrev pub is_pending : ℕ → ℕ → Bool
+is_pending version current_version = ltb current_version version
+
+-- Determine whether a migration can be rolled back (must be the exact current head).
+abbrev pub can_rollback_version : ℕ → ℕ → Bool
+can_rollback_version version current_version =
+    cond (ltb 0 version) (eqb version current_version) false

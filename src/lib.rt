@@ -1,0 +1,310 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle_migrate` — Pure-Rattle, zero-C versioned SQL schema migration planner
+//! with AnTT-proved ordering/checksum invariants (`full_spec`), `MemoryMigrator`,
+//! and parameterized DDL/tracking SQL for PostgreSQL (`rattle_pg`) & SQLite (`rattle_sqlite`).
+
+#[total]
+pub fn valid_version(version: u64) -> bool
+    ensures exact { result ≡ specs.valid_version version }
+{
+    version > 0
+}
+
+#[total]
+pub fn is_strictly_ascending(prev: u64, next: u64) -> bool
+    ensures exact { result ≡ specs.is_strictly_ascending prev next }
+{
+    prev < next
+}
+
+#[total]
+pub fn checksum_matches(applied: u64, expected: u64) -> bool
+    ensures exact { result ≡ specs.checksum_matches applied expected }
+{
+    applied == expected
+}
+
+#[total]
+pub fn is_pending(version: u64, current_version: u64) -> bool
+    ensures exact { result ≡ specs.is_pending version current_version }
+{
+    version > current_version
+}
+
+#[total]
+pub fn can_rollback_version(version: u64, current_version: u64) -> bool
+    ensures exact { result ≡ specs.can_rollback_version version current_version }
+{
+    version > 0 && version == current_version
+}
+
+/// Deterministic 64-bit FNV-1a checksum for migration SQL text.
+#[partial]
+pub fn checksum_sql(sql: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in sql.as_bytes() {
+        h = (h ^ (*b as u64)).wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+#[derive(Clone, Drop)]
+pub struct Migration {
+    pub version: u64,
+    pub name: String,
+    pub up_sql: String,
+    pub down_sql: String,
+}
+
+impl Migration {
+    pub fn new(version: u64, name: &str, up_sql: &str, down_sql: &str) -> Migration {
+        Migration {
+            version,
+            name: String::from(name),
+            up_sql: String::from(up_sql),
+            down_sql: String::from(down_sql),
+        }
+    }
+
+    #[partial]
+    pub fn checksum(&self) -> u64 {
+        checksum_sql(self.up_sql.as_str())
+    }
+}
+
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct AppliedMigration {
+    pub version: u64,
+    pub name: String,
+    pub checksum: u64,
+    pub applied_at_ns: u64,
+}
+
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum MigrateError {
+    InvalidVersion(u64),
+    OutOfOrder { prev: u64, next: u64 },
+    ChecksumMismatch { version: u64, applied: u64, expected: u64 },
+    CannotRollback { requested: u64, current: u64 },
+    EmptyApplied,
+}
+
+/// Validate that migrations have version > 0 and are strictly ascending.
+#[partial]
+pub fn validate_sequence(migrations: &[Migration]) -> Result<(), MigrateError> {
+    let mut prev: u64 = 0;
+    let mut i: usize = 0;
+    while i < migrations.len() {
+        let v = migrations[i].version;
+        if !valid_version(v) {
+            return Err(MigrateError::InvalidVersion(v));
+        }
+        if i > 0 && !is_strictly_ascending(prev, v) {
+            return Err(MigrateError::OutOfOrder { prev, next: v });
+        }
+        prev = v;
+        i = i.saturating_add(1);
+    }
+    Ok(())
+}
+
+/// Verify checksums of already-applied migrations and return pending migration versions.
+#[partial]
+pub fn plan_pending(migrations: &[Migration], applied: &[AppliedMigration]) -> Result<Vec<u64>, MigrateError> {
+    validate_sequence(migrations)?;
+    let mut current: u64 = 0;
+    let mut ai: usize = 0;
+    while ai < applied.len() {
+        if applied[ai].version > current {
+            current = applied[ai].version;
+        }
+        ai = ai.saturating_add(1);
+    }
+    let mut pending: Vec<u64> = Vec::new();
+    let mut mi: usize = 0;
+    while mi < migrations.len() {
+        let m = &migrations[mi];
+        let expected = m.checksum();
+        let mut found = false;
+        let mut j: usize = 0;
+        while j < applied.len() {
+            if applied[j].version == m.version {
+                found = true;
+                if !checksum_matches(applied[j].checksum, expected) {
+                    return Err(MigrateError::ChecksumMismatch {
+                        version: m.version,
+                        applied: applied[j].checksum,
+                        expected,
+                    });
+                }
+            }
+            j = j.saturating_add(1);
+        }
+        if !found && is_pending(m.version, current) {
+            pending.push(m.version);
+        }
+        mi = mi.saturating_add(1);
+    }
+    Ok(pending)
+}
+
+/// PostgreSQL schema-tracking DDL for `rattle_pg`.
+pub fn pg_migrations_table_sql() -> &'static str {
+    "CREATE TABLE IF NOT EXISTS _rattle_migrations (
+        version BIGINT PRIMARY KEY,
+        name TEXT NOT NULL,
+        checksum BIGINT NOT NULL,
+        applied_at_ns BIGINT NOT NULL
+    );"
+}
+
+/// SQLite schema-tracking DDL for `rattle_sqlite`.
+pub fn sqlite_migrations_table_sql() -> &'static str {
+    "CREATE TABLE IF NOT EXISTS _rattle_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        checksum INTEGER NOT NULL,
+        applied_at_ns INTEGER NOT NULL
+    );"
+}
+
+/// Deterministic in-memory migration tracker for tests and dry runs.
+#[derive(Drop)]
+pub struct MemoryMigrator {
+    applied: Vec<AppliedMigration>,
+}
+
+impl MemoryMigrator {
+    pub fn new() -> MemoryMigrator {
+        MemoryMigrator { applied: Vec::new() }
+    }
+
+    #[total]
+    pub fn applied_count(&self) -> usize {
+        self.applied.len()
+    }
+
+    #[partial]
+    pub fn current_version(&self) -> u64 {
+        let mut cur: u64 = 0;
+        let mut i: usize = 0;
+        while i < self.applied.len() {
+            if self.applied[i].version > cur {
+                cur = self.applied[i].version;
+            }
+            i = i.saturating_add(1);
+        }
+        cur
+    }
+
+    #[partial]
+    pub fn apply_all(&mut self, migrations: &[Migration], now_ns: u64) -> Result<Vec<u64>, MigrateError> {
+        let pending = plan_pending(migrations, self.applied.as_slice())?;
+        let mut pi: usize = 0;
+        while pi < pending.len() {
+            let ver = pending[pi];
+            let mut mi: usize = 0;
+            while mi < migrations.len() {
+                if migrations[mi].version == ver {
+                    self.applied.push(AppliedMigration {
+                        version: ver,
+                        name: migrations[mi].name.clone(),
+                        checksum: migrations[mi].checksum(),
+                        applied_at_ns: now_ns,
+                    });
+                }
+                mi = mi.saturating_add(1);
+            }
+            pi = pi.saturating_add(1);
+        }
+        Ok(pending)
+    }
+
+    #[partial]
+    pub fn rollback_last(&mut self, requested_version: u64) -> Result<AppliedMigration, MigrateError> {
+        if self.applied.is_empty() {
+            return Err(MigrateError::EmptyApplied);
+        }
+        let cur = self.current_version();
+        if !can_rollback_version(requested_version, cur) {
+            return Err(MigrateError::CannotRollback { requested: requested_version, current: cur });
+        }
+        match self.applied.pop() {
+            Some(m) => Ok(m),
+            None => Err(MigrateError::EmptyApplied),
+        }
+    }
+}
+
+#[test]
+fn test_migration_laws() {
+    assert!(valid_version(1));
+    assert!(!valid_version(0));
+    assert!(is_strictly_ascending(1, 2));
+    assert!(!is_strictly_ascending(2, 2));
+    assert!(!is_strictly_ascending(3, 2));
+    assert!(checksum_matches(42, 42));
+    assert!(!checksum_matches(42, 43));
+    assert!(is_pending(3, 2));
+    assert!(!is_pending(2, 2));
+    assert!(can_rollback_version(3, 3));
+    assert!(!can_rollback_version(2, 3));
+    assert!(!can_rollback_version(0, 0));
+}
+
+#[test]
+fn test_validate_sequence_rejects_zero_and_out_of_order() {
+    let bad_zero = [Migration::new(0, "bad", "SELECT 1", "")];
+    assert_eq!(validate_sequence(&bad_zero), Err(MigrateError::InvalidVersion(0)));
+    let bad_order = [
+        Migration::new(2, "second", "SELECT 2", ""),
+        Migration::new(1, "first", "SELECT 1", ""),
+    ];
+    assert_eq!(validate_sequence(&bad_order), Err(MigrateError::OutOfOrder { prev: 2, next: 1 }));
+}
+
+#[test]
+fn test_memory_migrator_apply_and_idempotent() {
+    let ms = [
+        Migration::new(1, "init", "CREATE TABLE t (id INT);", "DROP TABLE t;"),
+        Migration::new(2, "idx", "CREATE INDEX idx_t ON t(id);", "DROP INDEX idx_t;"),
+    ];
+    let mut mig = MemoryMigrator::new();
+    let applied = mig.apply_all(&ms, 1000).unwrap();
+    assert_eq!(applied.len(), 2);
+    assert_eq!(mig.current_version(), 2);
+    // Re-running is a no-op
+    let again = mig.apply_all(&ms, 2000).unwrap();
+    assert!(again.is_empty());
+    assert_eq!(mig.applied_count(), 2);
+}
+
+#[test]
+fn test_plan_pending_detects_checksum_drift() {
+    let m1 = Migration::new(1, "init", "CREATE TABLE t (id INT);", "");
+    let mut mig = MemoryMigrator::new();
+    mig.apply_all(&[m1], 1000).unwrap();
+    let tampered = [Migration::new(1, "init", "CREATE TABLE t (id BIGINT);", "")];
+    match mig.apply_all(&tampered, 2000) {
+        Err(MigrateError::ChecksumMismatch { version, .. }) => assert_eq!(version, 1),
+        _ => panic!("expected ChecksumMismatch"),
+    }
+}
+
+#[test]
+fn test_rollback_last_and_ddl_helpers() {
+    let ms = [
+        Migration::new(1, "init", "CREATE TABLE a (id INT);", "DROP TABLE a;"),
+        Migration::new(2, "next", "CREATE TABLE b (id INT);", "DROP TABLE b;"),
+    ];
+    let mut mig = MemoryMigrator::new();
+    mig.apply_all(&ms, 100).unwrap();
+    assert!(mig.rollback_last(1).is_err());
+    let popped = mig.rollback_last(2).unwrap();
+    assert_eq!(popped.version, 2);
+    assert_eq!(mig.current_version(), 1);
+    assert!(pg_migrations_table_sql().contains("_rattle_migrations"));
+    assert!(sqlite_migrations_table_sql().contains("_rattle_migrations"));
+}

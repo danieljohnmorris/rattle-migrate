@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Manifest & AnTT Guardrails
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate Seed.toml and AnTT hygiene
+        run: |
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+
+          data = tomllib.loads(Path("Seed.toml").read_text(encoding="utf-8"))
+          assert data["seed"]["name"] == "rattle_migrate"
+          assert data["seed"]["kind"] == "lib"
+          for antt in sorted(Path(".").rglob("*.antt")):
+              text = antt.read_text(encoding="utf-8")
+              for line in text.splitlines():
+                  code = line.split("--", 1)[0].split()
+                  for bad in ("sorry", "admit", "postulate", "axiom"):
+                      assert bad not in code, f"banned token {bad!r} in {antt}"
+          print("Seed.toml and AnTT hygiene check PASSED")
+          PY
+
+  maraca-verify:
+    name: maraca shake, test & build
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install maraca CLI
+        run: |
+          curl -fsSL https://maraca.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Check maraca version
+        run: maraca --version
+      - name: Verify, test, and build
+        run: |
+          maraca shake --brief
+          maraca test
+          maraca build
