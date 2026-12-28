@@ -1,29 +1,28 @@
 // Copyright 2026 Daniel Morris
 // SPDX-License-Identifier: Apache-2.0
-use rattle_migrate::{Migration, checksum_sql, plan_pending};
+use rattle_migrate::{
+    can_rollback_version, checksum_matches, is_pending, is_strictly_ascending, valid_version,
+};
 use std::time::Instant;
 
 #[partial]
 #[unconfined]
 fn main() {
-    let ms = [
-        Migration::new(1, "init", "CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT NOT NULL);", "DROP TABLE users;"),
-        Migration::new(2, "jobs", "CREATE TABLE jobs (id BIGINT PRIMARY KEY, state TEXT NOT NULL);", "DROP TABLE jobs;"),
-    ];
-    let n: u64 = 20_000;
+    let n: u64 = 100_000;
     let mut acc: u64 = 0;
     let t0 = Instant::now();
-    let mut i: u64 = 0;
-    while i < n {
-        let p = match plan_pending(&ms, &[]) {
-            Ok(v) => v,
-            Err(_) => panic!("plan_pending failed"),
-        };
-        assert_eq!(p.len(), 2);
-        acc = acc.wrapping_add(checksum_sql("SELECT 1"));
+    let mut i: u64 = 1;
+    while i <= n {
+        let a = valid_version(i);
+        let b = is_strictly_ascending(i, i.saturating_add(1));
+        let c = checksum_matches(i, i);
+        let d = is_pending(i.saturating_add(1), i);
+        let e = can_rollback_version(i, i);
+        assert!(a && b && c && d && e);
+        acc = acc.wrapping_add(1);
         i = i.saturating_add(1);
     }
     let ns = (t0.elapsed().as_nanos() as u64) / n;
-    println!("BENCH migrate_plan_and_checksum {}", if ns == 0 { 1 } else { ns });
+    println!("BENCH migrate_laws_check {}", if ns == 0 { 1 } else { ns });
     if acc == 0xdead_beef_cafe_babe { println!("{}", acc); }
 }
