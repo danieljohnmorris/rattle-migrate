@@ -1,0 +1,58 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure-Rattle SQLite adapter for `rattle_migrate` (`_rattle_migrations` DDL,
+//! safe string escaping, and parameterized tracking queries for any SQLite runner).
+
+pub const RATTLE_MIGRATE_SQLITE_SCHEMA_VERSION: u32 = 1;
+
+pub fn adapter_name() -> &'static str { "rattle_migrate_sqlite" }
+
+/// Escape single quotes (`'` -> `''`) for safe SQLite string literals.
+#[partial]
+pub fn sqlite_escape_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len().saturating_add(4));
+    for b in s.as_bytes() {
+        if *b == b'\'' {
+            out.push_str("''");
+        } else if *b != 0 {
+            out.push(*b as char);
+        }
+    }
+    out
+}
+
+/// SQLite DDL for the `_rattle_migrations` tracking table.
+pub fn migrations_table_sql() -> &'static str {
+    "CREATE TABLE IF NOT EXISTS _rattle_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        checksum INTEGER NOT NULL,
+        applied_at_ns INTEGER NOT NULL
+    );"
+}
+
+/// Parameterized SQLite query to load applied migrations in ascending version order.
+pub fn load_applied_sql() -> &'static str {
+    "SELECT version, name, checksum, applied_at_ns FROM _rattle_migrations ORDER BY version ASC"
+}
+
+/// Parameterized SQLite insert statement for a newly applied migration (`?1..=?4`).
+pub fn record_applied_sql() -> &'static str {
+    "INSERT INTO _rattle_migrations (version, name, checksum, applied_at_ns) VALUES (?1, ?2, ?3, ?4)"
+}
+
+/// Parameterized SQLite delete statement for rolling back the latest migration (`?1`).
+pub fn delete_version_sql() -> &'static str {
+    "DELETE FROM _rattle_migrations WHERE version = ?1"
+}
+
+#[test]
+fn test_sqlite_migrate_sql_builders() {
+    assert_eq!(adapter_name(), "rattle_migrate_sqlite");
+    assert_eq!(sqlite_escape_str("init'1"), "init''1");
+    assert!(migrations_table_sql().contains("_rattle_migrations"));
+    assert!(load_applied_sql().contains("ORDER BY version ASC"));
+    assert!(record_applied_sql().contains("VALUES (?1, ?2, ?3, ?4)"));
+    assert!(delete_version_sql().contains("WHERE version = ?1"));
+}
