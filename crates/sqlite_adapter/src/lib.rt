@@ -9,17 +9,26 @@ pub const RATTLE_MIGRATE_SQLITE_SCHEMA_VERSION: u32 = 1;
 pub fn adapter_name() -> &'static str { "rattle_migrate_sqlite" }
 
 /// Escape single quotes (`'` -> `''`) for safe SQLite string literals.
+/// Preserves valid multi-byte UTF-8 byte-for-byte and rejects embedded NUL bytes (`None`).
 #[partial]
-pub fn sqlite_escape_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len().saturating_add(4));
-    for b in s.as_bytes() {
-        if *b == b'\'' {
-            out.push_str("''");
-        } else if *b != 0 {
-            out.push(*b as char);
+pub fn sqlite_escape_str(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len().saturating_add(4));
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == 0 {
+            return None;
         }
+        if b == b'\'' {
+            out.push(b'\'');
+            out.push(b'\'');
+        } else {
+            out.push(b);
+        }
+        i = i.saturating_add(1);
     }
-    out
+    String::from_utf8(out).ok()
 }
 
 /// SQLite DDL for the `_rattle_migrations` tracking table.
@@ -42,17 +51,19 @@ pub fn record_applied_sql() -> &'static str {
     "INSERT INTO _rattle_migrations (version, name, checksum, applied_at_ns) VALUES (?1, ?2, ?3, ?4)"
 }
 
-/// Parameterized SQLite delete statement for rolling back the latest migration (`?1`).
+/// Parameterized SQLite delete statement for rolling back only the current head migration (`?1`).
 pub fn delete_version_sql() -> &'static str {
-    "DELETE FROM _rattle_migrations WHERE version = ?1"
+    "DELETE FROM _rattle_migrations WHERE version = ?1 AND version > 0 AND version = (SELECT MAX(version) FROM _rattle_migrations)"
 }
 
 #[test]
 fn test_sqlite_migrate_sql_builders() {
     assert_eq!(adapter_name(), "rattle_migrate_sqlite");
-    assert_eq!(sqlite_escape_str("init'1"), "init''1");
+    assert_eq!(sqlite_escape_str("init'1"), Some(String::from("init''1")));
+    assert_eq!(sqlite_escape_str("café's 日本語"), Some(String::from("café''s 日本語")));
+    assert_eq!(sqlite_escape_str("bad\0nul"), None);
     assert!(migrations_table_sql().contains("_rattle_migrations"));
     assert!(load_applied_sql().contains("ORDER BY version ASC"));
     assert!(record_applied_sql().contains("VALUES (?1, ?2, ?3, ?4)"));
-    assert!(delete_version_sql().contains("WHERE version = ?1"));
+    assert!(delete_version_sql().contains("SELECT MAX(version)"));
 }
