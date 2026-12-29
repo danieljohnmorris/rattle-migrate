@@ -1,0 +1,136 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! Live PostgreSQL migration runner wired directly onto `rattle_pg::PgClient<S>`
+//! using AnTT-proved `rattle_migrate` invariants (`valid_version`, `is_strictly_ascending`,
+//! `checksum_matches`, `is_pending`).
+
+use rattle_async_core::traits::{AsyncRead, AsyncWrite};
+use rattle_migrate::{
+    AppliedMigration, Migration, checksum_matches, is_pending, is_strictly_ascending,
+    valid_version,
+};
+use rattle_pg::{PgClient, PgError, PgValue};
+
+/// Ensure the `_rattle_migrations` tracking table exists in PostgreSQL.
+#[partial]
+pub async fn ensure_migrations_table<S: AsyncRead + AsyncWrite + Drop>(
+    client: &mut PgClient<S>,
+) -> Result<(), PgError> {
+    let ddl = "CREATE TABLE IF NOT EXISTS _rattle_migrations (
+        version BIGINT PRIMARY KEY,
+        name TEXT NOT NULL,
+        checksum BIGINT NOT NULL,
+        applied_at_ns BIGINT NOT NULL
+    );";
+    let _ = client.execute_simple(ddl).await?;
+    Ok(())
+}
+
+/// Load all applied migrations ordered by ascending version.
+#[partial]
+pub async fn load_applied<S: AsyncRead + AsyncWrite + Drop>(
+    client: &mut PgClient<S>,
+) -> Result<Vec<AppliedMigration>, PgError> {
+    let rows = client.query_params(
+        "SELECT version, name, checksum, applied_at_ns FROM _rattle_migrations ORDER BY version ASC",
+        &[],
+    ).await?;
+    let mut out: Vec<AppliedMigration> = Vec::with_capacity(rows.len());
+    let mut i: usize = 0;
+    while i < rows.len() {
+        let r = &rows[i];
+        let ver_i = r.get_i64(0).unwrap_or(0);
+        let ver = if ver_i < 0 { 0u64 } else { ver_i as u64 };
+        let name = String::from(r.get_str(1).unwrap_or(""));
+        let chk_i = r.get_i64(2).unwrap_or(0);
+        let checksum = if chk_i < 0 { 0u64 } else { chk_i as u64 };
+        let at_i = r.get_i64(3).unwrap_or(0);
+        let at = if at_i < 0 { 0u64 } else { at_i as u64 };
+        out.push(AppliedMigration { version: ver, name, checksum, applied_at_ns: at });
+        i = i.saturating_add(1);
+    }
+    Ok(out)
+}
+
+#[partial]
+fn fnv1a_sql(sql: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in sql.as_bytes() {
+        h = (h ^ (*b as u64)).wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// Validate sequence/checksums via proved `rattle_migrate` laws and apply pending migrations
+/// inside individual `PgClient` transactions.
+#[partial]
+pub async fn apply_pending<S: AsyncRead + AsyncWrite + Drop>(
+    client: &mut PgClient<S>,
+    migrations: &[Migration],
+    now_ns: i64,
+) -> Result<Vec<u64>, PgError> {
+    ensure_migrations_table(client).await?;
+    let applied = load_applied(client).await?;
+    let mut prev: u64 = 0;
+    let mut vi: usize = 0;
+    while vi < migrations.len() {
+        let v = migrations[vi].version;
+        if !valid_version(v) || (vi > 0 && !is_strictly_ascending(prev, v)) {
+            return Err(PgError::Protocol(String::from("invalid or out-of-order migration version")));
+        }
+        prev = v;
+        vi = vi.saturating_add(1);
+    }
+
+    let mut current: u64 = 0;
+    let mut ai: usize = 0;
+    while ai < applied.len() {
+        if applied[ai].version > current { current = applied[ai].version; }
+        ai = ai.saturating_add(1);
+    }
+
+    let mut applied_now: Vec<u64> = Vec::new();
+    let mut mi: usize = 0;
+    while mi < migrations.len() {
+        let m = &migrations[mi];
+        let expected = fnv1a_sql(m.up_sql.as_str());
+        let mut found = false;
+        let mut j: usize = 0;
+        while j < applied.len() {
+            if applied[j].version == m.version {
+                found = true;
+                if !checksum_matches(applied[j].checksum, expected) {
+                    return Err(PgError::Protocol(String::from("migration checksum mismatch")));
+                }
+            }
+            j = j.saturating_add(1);
+        }
+        if !found && is_pending(m.version, current) {
+            client.begin().await?;
+            if let Err(e) = client.execute_simple(m.up_sql.as_str()).await {
+                let _ = client.rollback().await;
+                return Err(e);
+            }
+            let ver_i64 = if m.version > 9_223_372_036_854_775_807u64 { 9_223_372_036_854_775_807i64 } else { m.version as i64 };
+            let chk_i64 = if expected > 9_223_372_036_854_775_807u64 { 9_223_372_036_854_775_807i64 } else { expected as i64 };
+            let params = [
+                PgValue::Int64(ver_i64),
+                PgValue::Text(m.name.clone()),
+                PgValue::Int64(chk_i64),
+                PgValue::Int64(now_ns),
+            ];
+            if let Err(e) = client.query_params(
+                "INSERT INTO _rattle_migrations (version, name, checksum, applied_at_ns) VALUES ($1, $2, $3, $4)",
+                &params,
+            ).await {
+                let _ = client.rollback().await;
+                return Err(e);
+            }
+            client.commit().await?;
+            applied_now.push(m.version);
+        }
+        mi = mi.saturating_add(1);
+    }
+    Ok(applied_now)
+}
