@@ -4,3 +4,151 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleGenerated.Prelude use Bool, List, [], ◌∷◌, true, false, length, ◌≡◌, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, refl, Some, eqb, ltb, ◌&&◌
+from native.List use get_or, get_elem?
+from Rattle.rattle_migrate.specs use fnv_aux, fnv_step, opt_nat, prev_ver, seq_ok_aux, max_by_aux
+from Rattle.rattle_migrate.crate.needs use
+    checksum_sql-loop-i-init-goal,
+    checksum_sql-loop-i-preserved-goal,
+    validate_sequence-loop-i-init-goal,
+    validate_sequence-loop-i-preserved-goal,
+    validate_sequence-returns-then-not-valid_version-goal,
+    validate_sequence-returns-then-not-is_strictly_ascending-goal,
+    plan_pending-loop-mi-preserved-goal,
+    impl-MemoryMigrator-current_version-loop-i-init-goal,
+    impl-MemoryMigrator-current_version-loop-i-preserved-goal
+
+elem-get : {A : Type 0} (l : List A) (i : ℕ) (v d : A) → get_elem? l i ≡ Some v → get_or l i d ≡ v
+unfolding native.List.get_elem? native.List.get_or
+elem-get [] zero v d h = absurd (grind (h))
+elem-get [] (suc _) v d h = absurd (grind (h))
+elem-get (x ∷ _) zero v d h = grind (h)
+elem-get (_ ∷ xs) (suc i) v d h = elem-get xs i v d h
+
+seq_ok_false_add : {A : Type 0} (f : A → ℕ) (xs : List A) (i d : ℕ) → seq_ok_aux f xs (suc i) ≡ false → seq_ok_aux f xs (suc (i + d)) ≡ false
+unfolding seq_ok_aux
+seq_ok_false_add f xs i zero h = grind (h)
+seq_ok_false_add f xs i (suc d) h =
+    let ih = seq_ok_false_add f xs i d h in
+    let eq : suc (i + suc d) ≡ suc (suc (i + d)) = omega in
+    grind (eq, ih)
+
+pub seq_ok_false_mono : {A : Type 0} (f : A → ℕ) (xs : List A) (i n : ℕ) → suc i ≤ n → seq_ok_aux f xs (suc i) ≡ false → seq_ok_aux f xs n ≡ false
+seq_ok_false_mono f xs i n le h =
+    let step = seq_ok_false_add f xs i (n - suc i) h in
+    let eq : suc (i + (n - suc i)) ≡ n = omega only (le) in
+    grind (eq, step)
+
+seq_ok_bad_zero : {A : Type 0} (f : A → ℕ) (xs : List A) (i : ℕ) → ltb 0 (opt_nat f (get_elem? xs i)) ≡ false → seq_ok_aux f xs (suc i) ≡ false
+unfolding seq_ok_aux
+seq_ok_bad_zero f xs zero h = h
+seq_ok_bad_zero f xs (suc j) h = grind (h)
+
+seq_ok_step : {A : Type 0} (f : A → ℕ) (xs : List A) (i : ℕ)
+    → seq_ok_aux f xs i ≡ true
+    → ltb 0 (opt_nat f (get_elem? xs i)) ≡ true
+    → (1 ≤ i → ltb (prev_ver f xs i) (opt_nat f (get_elem? xs i)) ≡ true)
+    → seq_ok_aux f xs (suc i) ≡ true
+unfolding seq_ok_aux prev_ver
+seq_ok_step f xs zero _ hpos _ = hpos
+seq_ok_step f xs (suc j) hprev hpos hasc =
+    let h1 = hasc omega in
+    grind (hprev, hpos, h1)
+
+seq_ok_bad_asc : {A : Type 0} (f : A → ℕ) (xs : List A) (i : ℕ)
+    → 1 ≤ i
+    → ltb (prev_ver f xs i) (opt_nat f (get_elem? xs i)) ≡ false
+    → seq_ok_aux f xs (suc i) ≡ false
+unfolding seq_ok_aux prev_ver
+seq_ok_bad_asc f xs zero le _ = absurd (omega only (le))
+seq_ok_bad_asc f xs (suc j) _ h = grind (h)
+
+seq_ok_pos_case : {A : Type 0} (f : A → ℕ) (xs : List A) (i m : ℕ) (b : Bool)
+    → eqb i (suc m) ≡ b
+    → i < suc (suc m)
+    → seq_ok_aux f xs (suc m) ≡ true
+    → ltb 0 (opt_nat f (get_elem? xs (suc m))) ≡ true
+    → (i < suc m → seq_ok_aux f xs (suc m) ≡ true → ltb 0 (opt_nat f (get_elem? xs i)) ≡ true)
+    → ltb 0 (opt_nat f (get_elem? xs i)) ≡ true
+seq_ok_pos_case f xs i m true eq _ _ hlast _ = grind (eq, hlast)
+seq_ok_pos_case f xs i m false neq lt hprev _ ih = ih (grind (neq, lt)) hprev
+
+pub seq_ok_pos : {A : Type 0} (f : A → ℕ) (xs : List A) (i n : ℕ) → i < n → seq_ok_aux f xs n ≡ true → ltb 0 (opt_nat f (get_elem? xs i)) ≡ true
+unfolding seq_ok_aux
+seq_ok_pos f xs i zero lt _ = absurd (omega only (lt))
+seq_ok_pos f xs i (suc zero) lt h =
+    let eq : i ≡ 0 = omega only (lt) in
+    grind (eq, h)
+seq_ok_pos f xs i (suc (suc m)) lt h =
+    let hprev : seq_ok_aux f xs (suc m) ≡ true = grind (h) in
+    let hlast : ltb 0 (opt_nat f (get_elem? xs (suc m))) ≡ true = grind (h) in
+    seq_ok_pos_case f xs i m (eqb i (suc m)) refl lt hprev hlast (seq_ok_pos f xs i (suc m))
+
+pub checksum_sql-loop-i-init {𝓁} : checksum_sql-loop-i-init-goal {𝓁}
+unfolding fnv_aux
+checksum_sql-loop-i-init k = (omega, refl)
+
+pub checksum_sql-loop-i-preserved {𝓁} : checksum_sql-loop-i-preserved-goal {𝓁}
+unfolding fnv_aux fnv_step
+checksum_sql-loop-i-preserved k =
+    let inv = k.loop-i.invariant in
+    let lt : k.loop-i.i < length k.as_bytes-bs.result.now = grind (k.loop-i-test.is, k.len.ensures.value) in
+    let next : k.saturating_add-i.result ≡ suc k.loop-i.i = grind (k.saturating_add-i.ensures.value, lt, k.ranges.sql-facts, k.as_bytes-bs.ensures, k.target-width) in
+    let gi = elem-get k.as_bytes-bs.result.now k.loop-i.i k.element-bs.value 0 k.element-bs.is in
+    (omega only (lt, next), grind (inv.1, next, gi, k.wrapping_mul-h.ensures.value, k.ranges-bs.value))
+
+pub validate_sequence-loop-i-init {𝓁} : validate_sequence-loop-i-init-goal {𝓁}
+unfolding seq_ok_aux prev_ver
+validate_sequence-loop-i-init k = (omega, refl, refl)
+
+pub validate_sequence-returns-then-not-valid_version {𝓁} : validate_sequence-returns-then-not-valid_version-goal {𝓁}
+unfolding opt_nat
+validate_sequence-returns-then-not-valid_version k =
+    let lt : k.loop-i.i < length k.args.migrations.now = grind (auto, k) in
+    let h0 : ltb 0 (opt_nat (λ m. m.version) (get_elem? k.args.migrations.now k.loop-i.i)) ≡ false = grind (auto, k) in
+    let bad = seq_ok_bad_zero (λ m. m.version) k.args.migrations.now k.loop-i.i h0 in
+    let done = seq_ok_false_mono (λ m. m.version) k.args.migrations.now k.loop-i.i (length k.args.migrations.now) (omega only (lt)) bad in
+    (omega only (lt), done)
+
+pub validate_sequence-returns-then-not-is_strictly_ascending {𝓁} : validate_sequence-returns-then-not-is_strictly_ascending-goal {𝓁}
+unfolding opt_nat
+validate_sequence-returns-then-not-is_strictly_ascending k =
+    let lt : k.loop-i.i < length k.args.migrations.now = grind (auto, k) in
+    let pos : 1 ≤ k.loop-i.i = grind (auto, k) in
+    let hasc : ltb (prev_ver (λ m. m.version) k.args.migrations.now k.loop-i.i) (opt_nat (λ m. m.version) (get_elem? k.args.migrations.now k.loop-i.i)) ≡ false = grind (auto, k) in
+    let bad = seq_ok_bad_asc (λ m. m.version) k.args.migrations.now k.loop-i.i pos hasc in
+    let done = seq_ok_false_mono (λ m. m.version) k.args.migrations.now k.loop-i.i (length k.args.migrations.now) (omega only (lt)) bad in
+    (omega only (lt), done)
+
+pub validate_sequence-loop-i-preserved {𝓁} : validate_sequence-loop-i-preserved-goal {𝓁}
+unfolding opt_nat prev_ver
+validate_sequence-loop-i-preserved k =
+    let inv = k.loop-i.invariant in
+    let lt : k.loop-i.i < length k.args.migrations.now = grind (auto, k) in
+    let next : k.saturating_add-i.result ≡ suc k.loop-i.i = grind (auto, k) in
+    let hpos : ltb 0 (opt_nat (λ m. m.version) (get_elem? k.args.migrations.now k.loop-i.i)) ≡ true = grind (auto, k) in
+    let hasc : 1 ≤ k.loop-i.i → ltb (prev_ver (λ m. m.version) k.args.migrations.now k.loop-i.i) (opt_nat (λ m. m.version) (get_elem? k.args.migrations.now k.loop-i.i)) ≡ true = λ p. grind (auto, k, p) in
+    let ok = seq_ok_step (λ m. m.version) k.args.migrations.now k.loop-i.i inv.1 hpos hasc in
+    (omega only (lt, next), grind (next, ok), grind (next, k.element-migrations.is))
+
+pub impl-MemoryMigrator-current_version-loop-i-init {𝓁} : impl-MemoryMigrator-current_version-loop-i-init-goal {𝓁}
+unfolding max_by_aux
+impl-MemoryMigrator-current_version-loop-i-init k = (omega, refl)
+
+pub impl-MemoryMigrator-current_version-loop-i-preserved {𝓁} : impl-MemoryMigrator-current_version-loop-i-preserved-goal {𝓁}
+unfolding max_by_aux opt_nat
+impl-MemoryMigrator-current_version-loop-i-preserved k =
+    let inv = k.loop-i.invariant in
+    let lt : k.loop-i.i < length k.args.self.now.applied = grind (auto, k) in
+    let next : k.saturating_add-i.result ≡ suc k.loop-i.i = grind (k.saturating_add-i.ensures.value, lt, k.ranges.self-applied-facts, k.target-width) in
+    (omega only (lt, next), grind (auto, k, inv, next))
+
+pub plan_pending-loop-mi-preserved {𝓁} : plan_pending-loop-mi-preserved-goal {𝓁}
+unfolding opt_nat
+plan_pending-loop-mi-preserved k =
+    let lt : k.loop-mi.mi < length k.args.migrations.now = grind (auto, k) in
+    let hseq : seq_ok_aux (λ m. m.version) k.args.migrations.now (length k.args.migrations.now) ≡ true = grind (auto, k) in
+    let hpos = seq_ok_pos (λ m. m.version) k.args.migrations.now k.loop-mi.mi (length k.args.migrations.now) lt hseq in
+    (grind (auto, k), grind (auto, k), λ hempty. grind (auto, k, hempty, hpos))

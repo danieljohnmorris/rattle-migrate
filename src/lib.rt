@@ -42,10 +42,15 @@ pub fn can_rollback_version(version: u64, current_version: u64) -> bool
 
 /// Deterministic 64-bit FNV-1a checksum for migration SQL text.
 #[partial]
-pub fn checksum_sql(sql: &str) -> u64 {
+pub fn checksum_sql(sql: &str) -> u64
+    ensures exact { result ≡ specs.fnv1a_64 sql.now }
+{
+    let bs = sql.as_bytes();
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in sql.as_bytes() {
-        h = (h ^ (*b as u64)).wrapping_mul(0x0100_0000_01b3);
+    let mut i: usize = 0;
+    while i < bs.len() {
+        h = (h ^ (bs[i] as u64)).wrapping_mul(0x0100_0000_01b3);
+        i = i.saturating_add(1);
     }
     h
 }
@@ -59,7 +64,9 @@ pub struct Migration {
 }
 
 impl Migration {
-    pub fn new(version: u64, name: &str, up_sql: &str, down_sql: &str) -> Migration {
+    pub fn new(version: u64, name: &str, up_sql: &str, down_sql: &str) -> Migration
+        ensures { (result.version ≡ version) × (result.name ≡ name.now) × (result.up_sql ≡ up_sql.now) × (result.down_sql ≡ down_sql.now) }
+    {
         Migration {
             version,
             name: String::from(name),
@@ -69,7 +76,9 @@ impl Migration {
     }
 
     #[partial]
-    pub fn checksum(&self) -> u64 {
+    pub fn checksum(&self) -> u64
+        ensures exact { result ≡ specs.fnv1a_64 self.now.up_sql }
+    {
         checksum_sql(self.up_sql.as_str())
     }
 }
@@ -94,7 +103,9 @@ pub enum MigrateError {
 
 /// Validate that migrations have version > 0 and are strictly ascending.
 #[partial]
-pub fn validate_sequence(migrations: &[Migration]) -> Result<(), MigrateError> {
+pub fn validate_sequence(migrations: &[Migration]) -> Result<(), MigrateError>
+    ensures { elim result [ Ok _ ↦ specs.seq_ok_aux (λ m. m.version) migrations.now (length migrations.now) ≡ true | Err _ ↦ (1 ≤ length migrations.now) × (specs.seq_ok_aux (λ m. m.version) migrations.now (length migrations.now) ≡ false) ] }
+{
     let mut prev: u64 = 0;
     let mut i: usize = 0;
     while i < migrations.len() {
@@ -102,8 +113,10 @@ pub fn validate_sequence(migrations: &[Migration]) -> Result<(), MigrateError> {
         if !valid_version(v) {
             return Err(MigrateError::InvalidVersion(v));
         }
-        if i > 0 && !is_strictly_ascending(prev, v) {
-            return Err(MigrateError::OutOfOrder { prev, next: v });
+        if i > 0 {
+            if !is_strictly_ascending(prev, v) {
+                return Err(MigrateError::OutOfOrder { prev, next: v });
+            }
         }
         prev = v;
         i = i.saturating_add(1);
@@ -113,7 +126,9 @@ pub fn validate_sequence(migrations: &[Migration]) -> Result<(), MigrateError> {
 
 /// Verify checksums of already-applied migrations and return pending migration versions.
 #[partial]
-pub fn plan_pending(migrations: &[Migration], applied: &[AppliedMigration]) -> Result<Vec<u64>, MigrateError> {
+pub fn plan_pending(migrations: &[Migration], applied: &[AppliedMigration]) -> Result<Vec<u64>, MigrateError>
+    ensures { elim result [ Ok v ↦ (specs.seq_ok_aux (λ m. m.version) migrations.now (length migrations.now) ≡ true) × (length v ≤ length migrations.now) × (length applied.now ≡ 0 → length v ≡ length migrations.now) | Err _ ↦ 1 ≤ length migrations.now ] }
+{
     validate_sequence(migrations)?;
     let mut current: u64 = 0;
     let mut ai: usize = 0;
@@ -159,7 +174,10 @@ pub fn plan_pending(migrations: &[Migration], applied: &[AppliedMigration]) -> R
 }
 
 /// PostgreSQL schema-tracking DDL for `rattle_pg` (schema-qualified to prevent `pg_temp` shadowing).
-pub fn pg_migrations_table_sql() -> &'static str {
+#[total]
+pub fn pg_migrations_table_sql() -> &'static str
+    ensures exact { result.now ≡ specs.pg_migrations_table_ddl }
+{
     "CREATE TABLE IF NOT EXISTS public._rattle_migrations (
         version BIGINT PRIMARY KEY CHECK (version > 0),
         name TEXT NOT NULL,
@@ -169,7 +187,10 @@ pub fn pg_migrations_table_sql() -> &'static str {
 }
 
 /// SQLite schema-tracking DDL for `rattle_sqlite`.
-pub fn sqlite_migrations_table_sql() -> &'static str {
+#[total]
+pub fn sqlite_migrations_table_sql() -> &'static str
+    ensures exact { result.now ≡ specs.sqlite_migrations_table_ddl }
+{
     "CREATE TABLE IF NOT EXISTS _rattle_migrations (
         version INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
@@ -185,17 +206,23 @@ pub struct MemoryMigrator {
 }
 
 impl MemoryMigrator {
-    pub fn new() -> MemoryMigrator {
+    pub fn new() -> MemoryMigrator
+        ensures { length result.applied ≡ 0 }
+    {
         MemoryMigrator { applied: Vec::new() }
     }
 
     #[total]
-    pub fn applied_count(&self) -> usize {
+    pub fn applied_count(&self) -> usize
+        ensures exact { result ≡ length self.now.applied }
+    {
         self.applied.len()
     }
 
     #[partial]
-    pub fn current_version(&self) -> u64 {
+    pub fn current_version(&self) -> u64
+        ensures exact { result ≡ specs.max_by_aux (λ a. a.version) self.now.applied (length self.now.applied) }
+    {
         let mut cur: u64 = 0;
         let mut i: usize = 0;
         while i < self.applied.len() {
@@ -208,7 +235,9 @@ impl MemoryMigrator {
     }
 
     #[partial]
-    pub fn apply_all(&mut self, migrations: &[Migration], now_ns: u64) -> Result<Vec<u64>, MigrateError> {
+    pub fn apply_all(&mut self, migrations: &[Migration], now_ns: u64) -> Result<Vec<u64>, MigrateError>
+        ensures { elim result [ Ok v ↦ (specs.seq_ok_aux (λ m. m.version) migrations.now (length migrations.now) ≡ true) × (length self.old.applied ≤ length self.new.applied) × (length v ≤ length migrations.now) × (length self.old.applied ≡ 0 → length v ≡ length migrations.now) | Err _ ↦ (self.new.applied ≡ self.old.applied) × (1 ≤ length migrations.now) ] }
+    {
         let pending = plan_pending(migrations, self.applied.as_slice())?;
         let mut pi: usize = 0;
         while pi < pending.len() {
@@ -231,12 +260,18 @@ impl MemoryMigrator {
     }
 
     #[partial]
-    pub fn rollback_last(&mut self, requested_version: u64) -> Result<AppliedMigration, MigrateError> {
+    pub fn rollback_last(&mut self, requested_version: u64) -> Result<AppliedMigration, MigrateError>
+        ensures { elim result [ Ok m ↦ (length self.new.applied + 1 ≡ length self.old.applied) × (0 < requested_version) × (m.version ≡ requested_version) | Err _ ↦ self.new.applied ≡ self.old.applied ] }
+    {
         if self.applied.is_empty() {
             return Err(MigrateError::EmptyApplied);
         }
         let cur = self.current_version();
         if !can_rollback_version(requested_version, cur) {
+            return Err(MigrateError::CannotRollback { requested: requested_version, current: cur });
+        }
+        let last_idx = self.applied.len() - 1;
+        if self.applied[last_idx].version != requested_version {
             return Err(MigrateError::CannotRollback { requested: requested_version, current: cur });
         }
         match self.applied.pop() {

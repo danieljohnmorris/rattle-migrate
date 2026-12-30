@@ -1,7 +1,8 @@
 -- Copyright 2026 Daniel Morris
 -- SPDX-License-Identifier: Apache-2.0
-from Prim.Native.Nat use ℕ
-from RattleGenerated.Prelude use Bool, true, false, ◌≡◌, ◌<◌, ◌≤◌, cond, eqb, ltb, ◌&&◌, ◌||◌
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleGenerated.Prelude use Bool, List, [], ◌∷◌, Option, Some, None, true, false, length, take, bit_xor, ◌≡◌, ◌<◌, ◌≤◌, ◌+◌, ◌*◌, ◌%◌, cond, eqb, ltb, ◌&&◌, ◌||◌
+from native.List use get_or, get_elem?
 
 -- Strictly positive migration version number.
 abbrev pub valid_version : ℕ → Bool
@@ -23,3 +24,43 @@ is_pending version current_version = ltb current_version version
 abbrev pub can_rollback_version : ℕ → ℕ → Bool
 can_rollback_version version current_version =
     cond (ltb 0 version) (eqb version current_version) false
+
+-- FNV-1a 64-bit hash specification over byte list.
+abbrev pub fnv_step : ℕ → ℕ → ℕ
+fnv_step h b = ((bit_xor h b) * 1099511628211) % 18446744073709551616
+
+unfoldable pub fnv_aux : List ℕ → ℕ → ℕ
+fnv_aux bs zero = 14695981039346656037
+fnv_aux bs (suc i) = fnv_step (fnv_aux bs i) (get_or bs i 0)
+
+abbrev pub fnv1a_64 : List ℕ → ℕ
+fnv1a_64 bs = fnv_aux bs (length bs)
+
+abbrev pub pg_migrations_table_ddl : List ℕ
+pg_migrations_table_ddl = 67 ∷ 82 ∷ 69 ∷ 65 ∷ 84 ∷ 69 ∷ 32 ∷ 84 ∷ 65 ∷ 66 ∷ 76 ∷ 69 ∷ 32 ∷ 73 ∷ 70 ∷ 32 ∷ 78 ∷ 79 ∷ 84 ∷ 32 ∷ 69 ∷ 88 ∷ 73 ∷ 83 ∷ 84 ∷ 83 ∷ 32 ∷ 112 ∷ 117 ∷ 98 ∷ 108 ∷ 105 ∷ 99 ∷ 46 ∷ 95 ∷ 114 ∷ 97 ∷ 116 ∷ 116 ∷ 108 ∷ 101 ∷ 95 ∷ 109 ∷ 105 ∷ 103 ∷ 114 ∷ 97 ∷ 116 ∷ 105 ∷ 111 ∷ 110 ∷ 115 ∷ 32 ∷ 40 ∷ 10 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 118 ∷ 101 ∷ 114 ∷ 115 ∷ 105 ∷ 111 ∷ 110 ∷ 32 ∷ 66 ∷ 73 ∷ 71 ∷ 73 ∷ 78 ∷ 84 ∷ 32 ∷ 80 ∷ 82 ∷ 73 ∷ 77 ∷ 65 ∷ 82 ∷ 89 ∷ 32 ∷ 75 ∷ 69 ∷ 89 ∷ 32 ∷ 67 ∷ 72 ∷ 69 ∷ 67 ∷ 75 ∷ 32 ∷ 40 ∷ 118 ∷ 101 ∷ 114 ∷ 115 ∷ 105 ∷ 111 ∷ 110 ∷ 32 ∷ 62 ∷ 32 ∷ 48 ∷ 41 ∷ 44 ∷ 10 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 110 ∷ 97 ∷ 109 ∷ 101 ∷ 32 ∷ 84 ∷ 69 ∷ 88 ∷ 84 ∷ 32 ∷ 78 ∷ 79 ∷ 84 ∷ 32 ∷ 78 ∷ 85 ∷ 76 ∷ 76 ∷ 44 ∷ 10 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 99 ∷ 104 ∷ 101 ∷ 99 ∷ 107 ∷ 115 ∷ 117 ∷ 109 ∷ 32 ∷ 66 ∷ 73 ∷ 71 ∷ 73 ∷ 78 ∷ 84 ∷ 32 ∷ 78 ∷ 79 ∷ 84 ∷ 32 ∷ 78 ∷ 85 ∷ 76 ∷ 76 ∷ 44 ∷ 10 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 97 ∷ 112 ∷ 112 ∷ 108 ∷ 105 ∷ 101 ∷ 100 ∷ 95 ∷ 97 ∷ 116 ∷ 95 ∷ 110 ∷ 115 ∷ 32 ∷ 66 ∷ 73 ∷ 71 ∷ 73 ∷ 78 ∷ 84 ∷ 32 ∷ 78 ∷ 79 ∷ 84 ∷ 32 ∷ 78 ∷ 85 ∷ 76 ∷ 76 ∷ 32 ∷ 67 ∷ 72 ∷ 69 ∷ 67 ∷ 75 ∷ 32 ∷ 40 ∷ 97 ∷ 112 ∷ 112 ∷ 108 ∷ 105 ∷ 101 ∷ 100 ∷ 95 ∷ 97 ∷ 116 ∷ 95 ∷ 110 ∷ 115 ∷ 32 ∷ 62 ∷ 61 ∷ 32 ∷ 48 ∷ 41 ∷ 10 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 41 ∷ 59 ∷ []
+
+abbrev pub sqlite_migrations_table_ddl : List ℕ
+sqlite_migrations_table_ddl = 67 ∷ 82 ∷ 69 ∷ 65 ∷ 84 ∷ 69 ∷ 32 ∷ 84 ∷ 65 ∷ 66 ∷ 76 ∷ 69 ∷ 32 ∷ 73 ∷ 70 ∷ 32 ∷ 78 ∷ 79 ∷ 84 ∷ 32 ∷ 69 ∷ 88 ∷ 73 ∷ 83 ∷ 84 ∷ 83 ∷ 32 ∷ 95 ∷ 114 ∷ 97 ∷ 116 ∷ 116 ∷ 108 ∷ 101 ∷ 95 ∷ 109 ∷ 105 ∷ 103 ∷ 114 ∷ 97 ∷ 116 ∷ 105 ∷ 111 ∷ 110 ∷ 115 ∷ 32 ∷ 40 ∷ 10 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 118 ∷ 101 ∷ 114 ∷ 115 ∷ 105 ∷ 111 ∷ 110 ∷ 32 ∷ 73 ∷ 78 ∷ 84 ∷ 69 ∷ 71 ∷ 69 ∷ 82 ∷ 32 ∷ 80 ∷ 82 ∷ 73 ∷ 77 ∷ 65 ∷ 82 ∷ 89 ∷ 32 ∷ 75 ∷ 69 ∷ 89 ∷ 44 ∷ 10 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 110 ∷ 97 ∷ 109 ∷ 101 ∷ 32 ∷ 84 ∷ 69 ∷ 88 ∷ 84 ∷ 32 ∷ 78 ∷ 79 ∷ 84 ∷ 32 ∷ 78 ∷ 85 ∷ 76 ∷ 76 ∷ 44 ∷ 10 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 99 ∷ 104 ∷ 101 ∷ 99 ∷ 107 ∷ 115 ∷ 117 ∷ 109 ∷ 32 ∷ 73 ∷ 78 ∷ 84 ∷ 69 ∷ 71 ∷ 69 ∷ 82 ∷ 32 ∷ 78 ∷ 79 ∷ 84 ∷ 32 ∷ 78 ∷ 85 ∷ 76 ∷ 76 ∷ 44 ∷ 10 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 97 ∷ 112 ∷ 112 ∷ 108 ∷ 105 ∷ 101 ∷ 100 ∷ 95 ∷ 97 ∷ 116 ∷ 95 ∷ 110 ∷ 115 ∷ 32 ∷ 73 ∷ 78 ∷ 84 ∷ 69 ∷ 71 ∷ 69 ∷ 82 ∷ 32 ∷ 78 ∷ 79 ∷ 84 ∷ 32 ∷ 78 ∷ 85 ∷ 76 ∷ 76 ∷ 10 ∷ 32 ∷ 32 ∷ 32 ∷ 32 ∷ 41 ∷ 59 ∷ []
+
+abbrev pub opt_nat : {A : Type 0} → (A → ℕ) → Option A → ℕ
+opt_nat f None = 0
+opt_nat f (Some x) = f x
+
+abbrev pub prev_ver : {A : Type 0} → (A → ℕ) → List A → ℕ → ℕ
+prev_ver f xs zero = 0
+prev_ver f xs (suc j) = opt_nat f (get_elem? xs j)
+
+unfoldable pub seq_ok_aux : {A : Type 0} → (A → ℕ) → List A → ℕ → Bool
+seq_ok_aux f xs zero = true
+seq_ok_aux f xs (suc zero) = ltb 0 (opt_nat f (get_elem? xs zero))
+seq_ok_aux f xs (suc (suc i)) =
+    seq_ok_aux f xs (suc i)
+    && ltb 0 (opt_nat f (get_elem? xs (suc i)))
+    && ltb (opt_nat f (get_elem? xs i)) (opt_nat f (get_elem? xs (suc i)))
+
+unfoldable pub max_by_aux : {A : Type 0} → (A → ℕ) → List A → ℕ → ℕ
+max_by_aux f xs zero = 0
+max_by_aux f xs (suc i) =
+    cond (ltb (max_by_aux f xs i) (opt_nat f (get_elem? xs i)))
+        (opt_nat f (get_elem? xs i))
+        (max_by_aux f xs i)

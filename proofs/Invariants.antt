@@ -1,0 +1,54 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, true, false, ◌≡◌, ◌≤◌
+from Rattle.rattle_migrate.specs use fnv_aux, seq_ok_aux, prev_ver, max_by_aux
+from Rattle.rattle_migrate.crate.given use
+    checksum_sql-given,
+    validate_sequence-given,
+    plan_pending-given,
+    impl-MemoryMigrator-current_version-given,
+    impl-MemoryMigrator-apply_all-given
+
+abbrev pub checksum_sql {𝓁} : checksum_sql-given {𝓁, _}
+checksum_sql = record {
+    loop-i = λ now. (now.i ≤ length now.bs.now) × (now.h ≡ fnv_aux now.bs.now now.i);
+}
+
+abbrev pub validate_sequence {𝓁} : validate_sequence-given {𝓁, _}
+validate_sequence = record {
+    loop-i = λ now.
+        (now.i ≤ length now.args.migrations.now)
+        × (seq_ok_aux (λ m. m.version) now.args.migrations.now now.i ≡ true)
+        × (now.prev ≡ prev_ver (λ m. m.version) now.args.migrations.now now.i);
+}
+
+abbrev pub plan_pending {𝓁} : plan_pending-given {𝓁, _}
+plan_pending = record {
+    loop-ai = λ now.
+        (now.ai ≤ length now.args.applied.now)
+        × (length now.args.applied.now ≡ 0 → now.current ≡ 0);
+    loop-mi = λ now.
+        (now.mi ≤ length now.args.migrations.now)
+        × (length now.pending ≤ now.mi)
+        × (length now.args.applied.now ≡ 0 → (now.current ≡ 0) × (length now.pending ≡ now.mi));
+    loop-j = λ now.
+        (now.mi ≤ length now.args.migrations.now)
+        × (length now.pending ≤ now.mi)
+        × (length now.args.applied.now ≡ 0 → (now.current ≡ 0) × (length now.pending ≡ now.mi) × (now.found ≡ false));
+}
+
+abbrev pub impl-MemoryMigrator-current_version {𝓁} : impl-MemoryMigrator-current_version-given {𝓁, _}
+impl-MemoryMigrator-current_version = record {
+    loop-i = λ now.
+        (now.i ≤ length now.self.now.applied)
+        × (now.cur ≡ max_by_aux (λ a. a.version) now.self.now.applied now.i);
+}
+
+abbrev pub impl-MemoryMigrator-apply_all {𝓁} : impl-MemoryMigrator-apply_all-given {𝓁, _}
+impl-MemoryMigrator-apply_all = record {
+    loop-pi = λ now. length now.self-initial.old.applied ≤ length now.self.old.applied;
+    loop-mi = λ now. length now.self-initial.old.applied ≤ length now.self.old.applied;
+}
