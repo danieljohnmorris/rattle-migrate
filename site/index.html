@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>rattle-migrate v0.1.3 — AnTT-Proved SQL Schema Migrations for Rattle</title>
-  <meta property="og:title" content="rattle-migrate v0.1.3">
+  <title>rattle-migrate v0.1.4 — AnTT-Proved SQL Schema Migrations for Rattle</title>
+  <meta property="og:title" content="rattle-migrate v0.1.4">
   <meta property="og:description" content="Pure-Rattle, zero-C versioned SQL schema migration planner with AnTT-proved ordering and checksum invariants for PostgreSQL and SQLite.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,7 +14,7 @@
 <body>
 <header class="site-header">
     <div class="header-inner">
-      <a class="logo" href="index.html"><span>rattle-migrate</span><span class="logo-ver">v0.1.3</span></a>
+      <a class="logo" href="index.html"><span>rattle-migrate</span><span class="logo-ver">v0.1.4</span></a>
       <nav class="nav-links">
         <a href="index.html" class="current">Overview</a>
         <a href="#quickstart">Quickstart</a>
@@ -39,7 +39,7 @@
           </div>
         </div>
         <ul class="ledger">
-          <li><span class="ledger-key">AnTT Kernel</span><span class="ledger-val"><strong>specs/Lib.antt</strong> · <code>full_spec</code> · 0 axioms · 0 proof holes</span></li>
+          <li><span class="ledger-key">AnTT Kernel</span><span class="ledger-val"><strong>specs/Lib.antt</strong> · <code>full_spec</code> (<code>94.7 A+</code> core, <code>93.5 A+</code> SQLite, <code>80.5 A</code> PG) · 0 axioms · 0 proof holes</span></li>
           <li><span class="ledger-key">Drift Detection</span><span class="ledger-val"><strong>Lossless 64-bit FNV-1a checksums</strong> · rejects edited applied migrations &amp; missing historical versions</span></li>
           <li><span class="ledger-key">PostgreSQL Safety</span><span class="ledger-val"><code>public._rattle_migrations</code> · session advisory lock · TX-control SQL guard</span></li>
           <li><span class="ledger-key">SQLite &amp; Memory</span><span class="ledger-val">Built-in <code>MemoryMigrator</code> for dry-runs + UTF-8-safe head-only rollback SQLite adapter</span></li>
