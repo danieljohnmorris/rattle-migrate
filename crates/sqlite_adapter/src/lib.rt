@@ -2,16 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Pure-Rattle SQLite adapter for `rattle_migrate` (`_rattle_migrations` DDL,
-//! safe string escaping, and parameterized tracking queries for any SQLite runner).
+//! AnTT-proved string escaping, and parameterized tracking queries for any SQLite runner).
 
 pub const RATTLE_MIGRATE_SQLITE_SCHEMA_VERSION: u32 = 1;
 
-pub fn adapter_name() -> &'static str { "rattle_migrate_sqlite" }
+#[total]
+pub fn adapter_name() -> &'static str
+    ensures exact { result.now ≡ specs.adapter_name_bytes }
+{ "rattle_migrate_sqlite" }
 
 /// Escape single quotes (`'` -> `''`) for safe SQLite string literals.
 /// Preserves valid multi-byte UTF-8 byte-for-byte and rejects embedded NUL bytes (`None`).
-#[partial]
-pub fn sqlite_escape_str(s: &str) -> Option<String> {
+#[total]
+pub fn sqlite_escape_str(s: &str) -> Option<String>
+    ensures exact {
+        result ≡ cond (specs.has_nul s.now) None (cond (specs.is_utf8 (specs.escape_bytes s.now)) (Some (specs.escape_bytes s.now)) None)
+    }
+{
     let bytes = s.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len().saturating_add(4));
     let mut i: usize = 0;
@@ -21,18 +28,23 @@ pub fn sqlite_escape_str(s: &str) -> Option<String> {
             return None;
         }
         if b == b'\'' {
-            out.push(b'\'');
-            out.push(b'\'');
+            out.extend_from_slice(&[b'\'', b'\'']);
         } else {
-            out.push(b);
+            out.extend_from_slice(&[b]);
         }
         i = i.saturating_add(1);
     }
-    String::from_utf8(out).ok()
+    match String::from_utf8(out) {
+        Ok(st) => Some(st),
+        Err(_) => None,
+    }
 }
 
 /// SQLite DDL for the `_rattle_migrations` tracking table.
-pub fn migrations_table_sql() -> &'static str {
+#[total]
+pub fn migrations_table_sql() -> &'static str
+    ensures exact { result.now ≡ specs.migrations_table_bytes }
+{
     "CREATE TABLE IF NOT EXISTS _rattle_migrations (
         version INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
@@ -42,26 +54,55 @@ pub fn migrations_table_sql() -> &'static str {
 }
 
 /// Parameterized SQLite query to load applied migrations in ascending version order.
-pub fn load_applied_sql() -> &'static str {
+#[total]
+pub fn load_applied_sql() -> &'static str
+    ensures exact { result.now ≡ specs.load_applied_bytes }
+{
     "SELECT version, name, checksum, applied_at_ns FROM _rattle_migrations ORDER BY version ASC"
 }
 
 /// Parameterized SQLite insert statement for a newly applied migration (`?1..=?4`).
-pub fn record_applied_sql() -> &'static str {
+#[total]
+pub fn record_applied_sql() -> &'static str
+    ensures exact { result.now ≡ specs.record_applied_bytes }
+{
     "INSERT INTO _rattle_migrations (version, name, checksum, applied_at_ns) VALUES (?1, ?2, ?3, ?4)"
 }
 
 /// Parameterized SQLite delete statement for rolling back only the current head migration (`?1`).
-pub fn delete_version_sql() -> &'static str {
+#[total]
+pub fn delete_version_sql() -> &'static str
+    ensures exact { result.now ≡ specs.delete_version_bytes }
+{
     "DELETE FROM _rattle_migrations WHERE version = ?1 AND version > 0 AND version = (SELECT MAX(version) FROM _rattle_migrations)"
 }
 
 #[test]
-fn test_sqlite_migrate_sql_builders() {
+fn test_sqlite_migrate_adapter_name() {
     assert_eq!(adapter_name(), "rattle_migrate_sqlite");
+}
+
+#[test]
+fn test_sqlite_escape_quotes_and_plain() {
     assert_eq!(sqlite_escape_str("init'1"), Some(String::from("init''1")));
+    assert_eq!(sqlite_escape_str("''"), Some(String::from("''''")));
+    assert_eq!(sqlite_escape_str("plain_v1"), Some(String::from("plain_v1")));
+    assert_eq!(sqlite_escape_str(""), Some(String::from("")));
+}
+
+#[test]
+fn test_sqlite_escape_utf8_preserved() {
     assert_eq!(sqlite_escape_str("café's 日本語"), Some(String::from("café''s 日本語")));
+}
+
+#[test]
+fn test_sqlite_escape_rejects_nul() {
     assert_eq!(sqlite_escape_str("bad\0nul"), None);
+    assert_eq!(sqlite_escape_str("\0"), None);
+}
+
+#[test]
+fn test_sqlite_migrate_sql_statements() {
     assert!(migrations_table_sql().contains("_rattle_migrations"));
     assert!(load_applied_sql().contains("ORDER BY version ASC"));
     assert!(record_applied_sql().contains("VALUES (?1, ?2, ?3, ?4)"));

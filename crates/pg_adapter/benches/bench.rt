@@ -1,0 +1,27 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+use rattle_migrate_pg::{
+    adapter_name, checksum_from_i64, checksum_to_i64, is_valid_pg_version, validate_migration_sql,
+};
+use std::time::Instant;
+
+#[partial]
+#[unconfined]
+fn main() {
+    let n: u64 = 10_000;
+    let mut acc: u64 = 0;
+    let t0 = Instant::now();
+    let mut i: u64 = 1;
+    while i <= n {
+        let c = i.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let rt = checksum_from_i64(checksum_to_i64(c));
+        assert_eq!(rt, c);
+        assert!(is_valid_pg_version(i));
+        acc = acc.wrapping_add(rt);
+        i = i.saturating_add(1);
+    }
+    let ns = (t0.elapsed().as_nanos() as u64) / n;
+    assert!(acc != 0 && adapter_name() == "rattle_migrate_pg");
+    assert!(validate_migration_sql("CREATE TABLE users (id BIGSERIAL PRIMARY KEY);"));
+    println!("BENCH pg_migrate_checksum_roundtrip {}", if ns == 0 { 1 } else { ns });
+}

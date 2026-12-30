@@ -3,7 +3,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use length, true, false, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use length, true, false, ◌≡◌, ◌≤◌, ◌-◌
 from Rattle.rattle_migrate.specs use fnv_aux, seq_ok_aux, prev_ver, max_by_aux
 from Rattle.rattle_migrate.crate.given use
     checksum_sql-given,
@@ -45,6 +45,7 @@ impl-MemoryMigrator-current_version = record {
     loop-i = λ now.
         (now.i ≤ length now.self.now.applied)
         × (now.cur ≡ max_by_aux (λ a. a.version) now.self.now.applied now.i);
+    loop-i-measure = λ now. length now.self.applied - now.i;
 }
 
 abbrev pub impl-MemoryMigrator-apply_all {𝓁} : impl-MemoryMigrator-apply_all-given {𝓁, _}

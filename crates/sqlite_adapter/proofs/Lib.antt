@@ -4,3 +4,63 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, zero, suc
+from RattleGenerated.Prelude use Bool, List, [], ◌∷◌, true, false, length, ◌≡◌, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, refl, Some
+from native.List use get_or, get_elem?
+from Rattle.rattle_migrate_sqlite.specs use has_nul_aux, escape_aux, is_utf8, test_in, test_out
+from Rattle.rattle_migrate_sqlite.crate.needs use
+    sqlite_escape_str-loop-i-init-goal,
+    sqlite_escape_str-loop-i-preserved-goal,
+    sqlite_escape_str-returns-then-b-eq0-clause-exact-goal,
+    sqlite_escape_str-returns-clause-exact-goal
+
+elem-get : {A : Type 0} (l : List A) (i : ℕ) (v d : A) → get_elem? l i ≡ Some v → get_or l i d ≡ v
+unfolding native.List.get_elem? native.List.get_or
+elem-get [] zero v d h = absurd (grind (h))
+elem-get [] (suc _) v d h = absurd (grind (h))
+elem-get (x ∷ _) zero v d h = grind (h)
+elem-get (_ ∷ xs) (suc i) v d h = elem-get xs i v d h
+
+has_nul_add : (bs : List ℕ) (i d : ℕ) → has_nul_aux bs (suc i) ≡ true → has_nul_aux bs (suc (i + d)) ≡ true
+unfolding has_nul_aux
+has_nul_add bs i zero h = grind (h)
+has_nul_add bs i (suc d) h =
+    let ih = has_nul_add bs i d h in
+    let eq : suc (i + suc d) ≡ suc (suc (i + d)) = omega in
+    grind (eq, ih)
+
+pub has_nul_mono : (bs : List ℕ) (i n : ℕ) → suc i ≤ n → has_nul_aux bs (suc i) ≡ true → has_nul_aux bs n ≡ true
+has_nul_mono bs i n le h =
+    let step = has_nul_add bs i (n - suc i) h in
+    let eq : suc (i + (n - suc i)) ≡ n = omega only (le) in
+    grind (eq, step)
+
+pub sqlite_escape_str-loop-i-init {𝓁} : sqlite_escape_str-loop-i-init-goal {𝓁}
+unfolding has_nul_aux escape_aux
+sqlite_escape_str-loop-i-init k = (omega, refl, grind (auto, k))
+
+pub sqlite_escape_str-returns-then-b-eq0-clause-exact {𝓁} : sqlite_escape_str-returns-then-b-eq0-clause-exact-goal {𝓁}
+unfolding has_nul_aux
+sqlite_escape_str-returns-then-b-eq0-clause-exact k =
+    let lt : k.loop-i.i < length k.as_bytes-bytes.result.now = grind (auto, k) in
+    let gi = elem-get k.as_bytes-bytes.result.now k.loop-i.i k.element-bytes.value 0 k.element-bytes.is in
+    let h1 : has_nul_aux k.as_bytes-bytes.result.now (suc k.loop-i.i) ≡ true = grind (auto, k, gi) in
+    let h2 = has_nul_mono k.as_bytes-bytes.result.now k.loop-i.i (length k.as_bytes-bytes.result.now) (omega only (lt)) h1 in
+    grind (auto, k, h2)
+
+pub sqlite_escape_str-returns-clause-exact {𝓁} : sqlite_escape_str-returns-clause-exact-goal {𝓁}
+sqlite_escape_str-returns-clause-exact k =
+    let bs = k.loop-i.out in
+    let h_in = test_in {bytes = bs} in
+    let h_out = test_out bs in
+    grind (auto, k, h_in, h_out)
+
+pub sqlite_escape_str-loop-i-preserved {𝓁} : sqlite_escape_str-loop-i-preserved-goal {𝓁}
+unfolding has_nul_aux escape_aux
+sqlite_escape_str-loop-i-preserved k =
+    let inv = k.loop-i.invariant in
+    let lt : k.loop-i.i < length k.as_bytes-bytes.result.now = grind (auto, k) in
+    let next : k.saturating_add-i.result ≡ suc k.loop-i.i = grind (k.saturating_add-i.ensures.value, lt, k.ranges.s-facts, k.as_bytes-bytes.ensures, k.target-width) in
+    let gi = elem-get k.as_bytes-bytes.result.now k.loop-i.i k.element-bytes.value 0 k.element-bytes.is in
+    (omega only (lt, next), grind (auto, k, inv, next, gi), grind (auto, k, inv, next, gi))

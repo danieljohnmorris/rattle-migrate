@@ -1,9 +1,9 @@
 [seed]
 name = "rattle_migrate_pg"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2026"
 kind = "lib"
-description = "Live PostgreSQL adapter for rattle_migrate built directly on rattle_pg::PgClient."
+description = "Live PostgreSQL adapter for rattle_migrate built directly on rattle_pg::PgClient with AnTT-proved lossless checksum bitcasts and transaction-control SQL safety."
 license = "Apache-2.0"
 repository = "https://github.com/danieljohnmorris/rattle-migrate"
 keywords = ["migrate", "migrations", "postgres", "postgresql", "sql"]
@@ -13,5 +13,8 @@ rattle = "0.1.0"
 
 [dependencies]
 rattle_async_core = "^0.8.0"
-rattle_migrate = "^0.1.0"
-rattle_pg = "^0.1.0"
+rattle_migrate = "^0.1.4"
+rattle_pg = "^0.2.0"
+
+[policy]
+level = "proved"

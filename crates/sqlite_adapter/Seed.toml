@@ -1,6 +1,6 @@
 [seed]
 name = "rattle_migrate_sqlite"
-version = "0.1.0"
+version = "0.2.2"
 edition = "2026"
 kind = "lib"
 description = "Pure-Rattle SQLite adapter and SQL builder for rattle_migrate (tracking table DDL, escaping, zero C)."

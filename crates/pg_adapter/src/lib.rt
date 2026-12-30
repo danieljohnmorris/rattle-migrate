@@ -16,18 +16,43 @@ pub const RATTLE_MIGRATE_PG_SCHEMA_VERSION: u32 = 1;
 const ADVISORY_LOCK_KEY: i64 = 7_549_821_304_921_847_291;
 const MAX_PG_VERSION: u64 = 9_223_372_036_854_775_807;
 
-pub fn adapter_name() -> &'static str { "rattle_migrate_pg" }
+#[total]
+pub fn adapter_name() -> &'static str
+    ensures exact { result.now ≡ specs.adapter_name_bytes }
+{ "rattle_migrate_pg" }
+
+/// Validate that a migration version is strictly positive and fits in PostgreSQL `BIGINT` (`1..=i64::MAX`).
+#[total]
+pub fn is_valid_pg_version(version: u64) -> bool
+    ensures exact { result ≡ specs.valid_pg_version version }
+{
+    version >= 1 && version <= MAX_PG_VERSION
+}
 
 /// Lossless two's-complement bitcast from unsigned 64-bit checksum to PostgreSQL `BIGINT` (`i64`).
 #[total]
-pub fn checksum_to_i64(c: u64) -> i64 {
-    i64::from_be_bytes(c.to_be_bytes())
+pub fn checksum_to_i64(c: u64) -> i64
+    ensures exact { result ≡ specs.u64_to_i64 c }
+{
+    if c <= 9_223_372_036_854_775_807u64 {
+        c as i64
+    } else {
+        let diff = (c - 9_223_372_036_854_775_808u64) as i64;
+        i64::MIN + diff
+    }
 }
 
 /// Lossless two's-complement bitcast from PostgreSQL `BIGINT` (`i64`) back to unsigned 64-bit checksum.
 #[total]
-pub fn checksum_from_i64(v: i64) -> u64 {
-    u64::from_be_bytes(v.to_be_bytes())
+pub fn checksum_from_i64(v: i64) -> u64
+    ensures exact { specs.u64_to_i64 result ≡ v }
+{
+    if v >= 0 {
+        v as u64
+    } else {
+        let offset = (v - i64::MIN) as u64;
+        9_223_372_036_854_775_808u64 + offset
+    }
 }
 
 fn is_ident_start(c: u8) -> bool {
@@ -234,7 +259,10 @@ pub fn validate_migration_sql(sql: &str) -> bool {
 }
 
 /// Schema-qualified DDL for `public._rattle_migrations` (prevents `pg_temp` shadowing).
-pub fn pg_adapter_migrations_table_sql() -> &'static str {
+#[total]
+pub fn pg_adapter_migrations_table_sql() -> &'static str
+    ensures exact { result.now ≡ specs.pg_migrations_table_ddl }
+{
     "CREATE TABLE IF NOT EXISTS public._rattle_migrations (
         version BIGINT PRIMARY KEY CHECK (version > 0),
         name TEXT NOT NULL,
@@ -437,4 +465,25 @@ fn test_pg_validate_migration_sql_tx_safety() {
     assert!(validate_migration_sql("CREATE VIEW v AS SELECT CASE WHEN x > 0 THEN 1 ELSE 0 END FROM t;"));
     assert!(validate_migration_sql("DO $$ BEGIN PERFORM 1; END $$;"));
     assert!(validate_migration_sql("INSERT INTO t VALUES ('COMMIT; ROLLBACK;'); -- BEGIN\n/* COMMIT */"));
+}
+
+#[test]
+fn test_pg_adapter_version_bounds() {
+    assert!(!is_valid_pg_version(0));
+    assert!(is_valid_pg_version(1));
+    assert!(is_valid_pg_version(MAX_PG_VERSION));
+    assert!(!is_valid_pg_version(MAX_PG_VERSION + 1));
+}
+
+#[test]
+fn test_pg_adapter_name_and_ddl() {
+    assert_eq!(adapter_name(), "rattle_migrate_pg");
+    assert!(pg_adapter_migrations_table_sql().contains("public._rattle_migrations"));
+}
+
+#[test]
+fn test_pg_validate_migration_sql_rejects_nul_and_nested_comments() {
+    assert!(!validate_migration_sql("SELECT 1;\0"));
+    assert!(validate_migration_sql("/* outer /* COMMIT; */ still comment */ SELECT 1;"));
+    assert!(!validate_migration_sql("/* outer /* inner */ */ COMMIT;"));
 }

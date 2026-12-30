@@ -1,0 +1,22 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+use rattle_migrate_sqlite::{adapter_name, sqlite_escape_str};
+use std::time::Instant;
+
+#[partial]
+#[unconfined]
+fn main() {
+    let n: u64 = 10_000;
+    let mut acc: u64 = 0;
+    let t0 = Instant::now();
+    let mut i: u64 = 0;
+    while i < n {
+        let s = if (i & 1) == 0 { "user's_migration_v1" } else { "café's_table_v2" };
+        let esc = sqlite_escape_str(s).unwrap();
+        acc = acc.wrapping_add(esc.len() as u64);
+        i = i.saturating_add(1);
+    }
+    let ns = (t0.elapsed().as_nanos() as u64) / n;
+    assert!(acc > 180_000 && adapter_name() == "rattle_migrate_sqlite");
+    println!("BENCH sqlite_migrate_escape {}", if ns == 0 { 1 } else { ns });
+}

@@ -64,6 +64,7 @@ pub struct Migration {
 }
 
 impl Migration {
+    #[total]
     pub fn new(version: u64, name: &str, up_sql: &str, down_sql: &str) -> Migration
         ensures { (result.version ≡ version) × (result.name ≡ name.now) × (result.up_sql ≡ up_sql.now) × (result.down_sql ≡ down_sql.now) }
     {
@@ -219,7 +220,7 @@ impl MemoryMigrator {
         self.applied.len()
     }
 
-    #[partial]
+    #[total]
     pub fn current_version(&self) -> u64
         ensures exact { result ≡ specs.max_by_aux (λ a. a.version) self.now.applied (length self.now.applied) }
     {
@@ -259,9 +260,23 @@ impl MemoryMigrator {
         Ok(pending)
     }
 
-    #[partial]
+    #[total]
     pub fn rollback_last(&mut self, requested_version: u64) -> Result<AppliedMigration, MigrateError>
-        ensures { elim result [ Ok m ↦ (length self.new.applied + 1 ≡ length self.old.applied) × (0 < requested_version) × (m.version ≡ requested_version) | Err _ ↦ self.new.applied ≡ self.old.applied ] }
+        ensures {
+            let cur = specs.max_by_aux (λ a. a.version) self.old.applied (length self.old.applied) in
+            elim result [
+                Ok m ↦
+                    (1 ≤ length self.old.applied)
+                    × (specs.can_rollback_version requested_version cur ≡ true)
+                    × (self.new.applied ≡ take (length self.old.applied - 1) self.old.applied)
+                    × (Some m ≡ specs.get_elem? self.old.applied (length self.old.applied - 1))
+                    × (m.version ≡ requested_version)
+              | Err e ↦
+                    (self.new.applied ≡ self.old.applied)
+                    × ((length self.old.applied ≡ 0) → elim e [ types.EmptyApplied ↦ ⊤ | _ ↦ ⊥ ])
+                    × ((1 ≤ length self.old.applied) → elim e [ types.CannotRollback requested current ↦ (requested ≡ requested_version) × (current ≡ cur) | _ ↦ ⊥ ])
+            ]
+        }
     {
         if self.applied.is_empty() {
             return Err(MigrateError::EmptyApplied);
@@ -276,7 +291,7 @@ impl MemoryMigrator {
         }
         match self.applied.pop() {
             Some(m) => Ok(m),
-            None => Err(MigrateError::EmptyApplied),
+            None => Err(MigrateError::CannotRollback { requested: requested_version, current: cur }),
         }
     }
 }

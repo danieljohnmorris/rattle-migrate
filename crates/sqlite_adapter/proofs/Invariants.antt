@@ -1,0 +1,18 @@
+-- Copyright 2026 Daniel Morris
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, false, ◌≡◌, ◌≤◌, ◌-◌
+from Rattle.rattle_migrate_sqlite.specs use has_nul_aux, escape_aux
+from Rattle.rattle_migrate_sqlite.crate.given use
+    sqlite_escape_str-given
+
+abbrev pub sqlite_escape_str {𝓁} : sqlite_escape_str-given {𝓁, _}
+sqlite_escape_str = record {
+    loop-i = λ now.
+        (now.i ≤ length now.bytes.now)
+        × (has_nul_aux now.bytes.now now.i ≡ false)
+        × (now.out ≡ escape_aux now.bytes.now now.i);
+    loop-i-measure = λ now. length now.bytes - now.i;
+}
