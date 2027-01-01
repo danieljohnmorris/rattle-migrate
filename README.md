@@ -5,6 +5,7 @@
 [![rattle_migrate score](https://maraca.dev/badge/rattle_migrate.svg?metric=score)](https://maraca.dev/#/seeds/rattle_migrate)
 [![rattle_migrate_pg proof](https://maraca.dev/badge/rattle_migrate_pg.svg)](https://maraca.dev/#/seeds/rattle_migrate_pg)
 [![rattle_migrate_sqlite proof](https://maraca.dev/badge/rattle_migrate_sqlite.svg)](https://maraca.dev/#/seeds/rattle_migrate_sqlite)
+[![rattle_migrate_cli proof](https://maraca.dev/badge/rattle_migrate_cli.svg)](https://maraca.dev/#/seeds/rattle_migrate_cli)
 [![Docs](https://img.shields.io/badge/docs-rattle--migrate-0f766e)](https://danieljohnmorris.github.io/rattle-migrate/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-555)](LICENSE)
 
@@ -19,8 +20,10 @@ Pure-Rattle, zero-C **versioned SQL schema migration planner and executor** with
 
 ```sh
 maraca add rattle_migrate
+# Standalone CLI binary:
+maraca install rattle_migrate_cli
 # Optional database adapters:
-maraca add rattle_migrate_pg      # live PostgreSQL executor over rattle_pg
+maraca add rattle_migrate_pg      # live PostgreSQL executor with pg_advisory_lock
 maraca add rattle_migrate_sqlite  # pure-Rattle SQLite adapter + SQL builder
 ```
 

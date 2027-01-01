@@ -1,0 +1,121 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle_migrate_cli` — Zero-C, AnTT-proved SQL migration checksum & schema DDL CLI.
+
+use rattle_migrate::{checksum_sql, pg_migrations_table_sql, sqlite_migrations_table_sql, valid_version};
+use std::env;
+
+pub const DIALECT_POSTGRES: u8 = 1;
+pub const DIALECT_SQLITE: u8 = 2;
+
+#[total]
+pub fn exit_code_for_cli(ok: bool, usage_err: bool) -> u32
+    ensures exact { result ≡ specs.exit_code_for_cli ok usage_err }
+{
+    if usage_err { 2 } else if ok { 0 } else { 1 }
+}
+
+#[total]
+pub fn is_supported_dialect(code: u8) -> bool
+    ensures exact { result ≡ specs.is_supported_dialect code }
+{
+    code == DIALECT_POSTGRES || code == DIALECT_SQLITE
+}
+
+#[unconfined]
+fn print_usage() {
+    println!("rattle-migrate-cli 0.1.0 — AnTT-proved SQL migration checksum & DDL CLI");
+    println!("USAGE:");
+    println!("  rattle-migrate-cli schema <postgres|sqlite>");
+    println!("  rattle-migrate-cli checksum <sql>");
+    println!("  rattle-migrate-cli check-version <u64>");
+}
+
+#[partial]
+fn parse_u64(s: &str) -> Option<u64> {
+    let b = s.as_bytes();
+    if b.is_empty() { return None; }
+    let mut acc: u64 = 0;
+    let mut i: usize = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c < b'0' || c > b'9' { return None; }
+        acc = acc.checked_mul(10)?.checked_add((c - b'0') as u64)?;
+        i = i.saturating_add(1);
+    }
+    Some(acc)
+}
+
+#[partial]
+#[unconfined]
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    if args.len() < 2 || args[1].as_str() == "-h" || args[1].as_str() == "--help" {
+        print_usage();
+        return;
+    }
+    let cmd = args[1].as_str();
+    if cmd == "schema" {
+        if args.len() < 3 {
+            print_usage();
+            std::process::exit(exit_code_for_cli(false, true) as i32);
+        }
+        let d = args[2].as_str();
+        if d == "postgres" || d == "pg" {
+            if is_supported_dialect(DIALECT_POSTGRES) {
+                println!("{}", pg_migrations_table_sql());
+            }
+            std::process::exit(exit_code_for_cli(true, false) as i32);
+        } else if d == "sqlite" {
+            if is_supported_dialect(DIALECT_SQLITE) {
+                println!("{}", sqlite_migrations_table_sql());
+            }
+            std::process::exit(exit_code_for_cli(true, false) as i32);
+        } else {
+            println!("unsupported dialect: {}", d);
+            std::process::exit(exit_code_for_cli(false, true) as i32);
+        }
+    } else if cmd == "checksum" {
+        if args.len() < 3 {
+            print_usage();
+            std::process::exit(exit_code_for_cli(false, true) as i32);
+        }
+        println!("{:016x}", checksum_sql(args[2].as_str()));
+        std::process::exit(exit_code_for_cli(true, false) as i32);
+    } else if cmd == "check-version" {
+        if args.len() < 3 {
+            print_usage();
+            std::process::exit(exit_code_for_cli(false, true) as i32);
+        }
+        let ok = match parse_u64(args[2].as_str()) {
+            Some(v) => valid_version(v),
+            None => false,
+        };
+        println!("{}", if ok { "valid" } else { "invalid" });
+        std::process::exit(exit_code_for_cli(ok, false) as i32);
+    } else {
+        print_usage();
+        std::process::exit(exit_code_for_cli(false, true) as i32);
+    }
+}
+
+#[test]
+fn test_migrate_cli_laws() {
+    assert_eq!(exit_code_for_cli(true, false), 0);
+    assert_eq!(exit_code_for_cli(false, false), 1);
+    assert_eq!(exit_code_for_cli(true, true), 2);
+    assert!(is_supported_dialect(DIALECT_POSTGRES));
+    assert!(is_supported_dialect(DIALECT_SQLITE));
+    assert!(!is_supported_dialect(0));
+    assert!(!is_supported_dialect(3));
+}
+
+#[test]
+fn test_migrate_cli_checksum_and_schema() {
+    assert!(pg_migrations_table_sql().contains("_rattle_migrations"));
+    assert!(sqlite_migrations_table_sql().contains("_rattle_migrations"));
+    assert_eq!(checksum_sql("CREATE TABLE t(id INT);"), checksum_sql("CREATE TABLE t(id INT);"));
+    assert!(valid_version(1));
+    assert!(!valid_version(0));
+}
