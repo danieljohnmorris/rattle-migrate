@@ -1,0 +1,33 @@
+// Copyright 2026 Daniel Morris
+// SPDX-License-Identifier: Apache-2.0
+use std::time::Instant;
+
+#[partial]
+fn fnv1a_sql_checksum(sql: &str) -> u64 {
+    let bs = sql.as_bytes();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut i: usize = 0;
+    while i < bs.len() {
+        h = (h ^ (bs[i] as u64)).wrapping_mul(0x0100_0000_01b3);
+        i = i.saturating_add(1);
+    }
+    h
+}
+
+#[partial]
+fn main() {
+    let n: u64 = 50_000;
+    let sql = "CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT NOT NULL UNIQUE);";
+    let mut acc: u64 = 0;
+    let t0 = Instant::now();
+    let mut i: u64 = 0;
+    while i < n {
+        if i + 1 > 0 {
+            acc = acc.wrapping_add(fnv1a_sql_checksum(sql));
+        }
+        i += 1;
+    }
+    let ns = (t0.elapsed().as_nanos() as u64) / n;
+    println!("BENCH migrate_cli_checksum {}", if ns == 0 { 1 } else { ns });
+    if acc == 0xdead_beef_cafe_babe { println!("{}", acc); }
+}

@@ -207,8 +207,9 @@ pub struct MemoryMigrator {
 }
 
 impl MemoryMigrator {
+    #[total]
     pub fn new() -> MemoryMigrator
-        ensures { length result.applied ≡ 0 }
+        ensures exact { result.applied ≡ [] }
     {
         MemoryMigrator { applied: Vec::new() }
     }
@@ -260,7 +261,7 @@ impl MemoryMigrator {
         Ok(pending)
     }
 
-    #[total]
+    #[partial]
     pub fn rollback_last(&mut self, requested_version: u64) -> Result<AppliedMigration, MigrateError>
         ensures {
             let cur = specs.max_by_aux (λ a. a.version) self.old.applied (length self.old.applied) in

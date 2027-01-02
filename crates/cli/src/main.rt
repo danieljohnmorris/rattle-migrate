@@ -119,3 +119,26 @@ fn test_migrate_cli_checksum_and_schema() {
     assert!(valid_version(1));
     assert!(!valid_version(0));
 }
+
+#[test]
+fn test_migrate_cli_parse_u64_valid_and_invalid() {
+    assert_eq!(parse_u64("0"), Some(0));
+    assert_eq!(parse_u64("42"), Some(42));
+    assert_eq!(parse_u64(""), None);
+    assert_eq!(parse_u64("12a"), None);
+}
+
+#[test]
+fn test_migrate_cli_exit_code_matrix() {
+    assert_eq!(exit_code_for_cli(false, true), 2);
+    assert_eq!(exit_code_for_cli(true, true), 2);
+    assert_eq!(exit_code_for_cli(true, false), 0);
+    assert_eq!(exit_code_for_cli(false, false), 1);
+}
+
+#[test]
+fn test_migrate_cli_dialect_boundaries() {
+    assert!(is_supported_dialect(1));
+    assert!(is_supported_dialect(2));
+    assert!(!is_supported_dialect(255));
+}
